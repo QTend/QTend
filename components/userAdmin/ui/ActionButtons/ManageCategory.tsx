@@ -1,6 +1,6 @@
 'use client'
 import { ChevronDown, ChevronRight, Pencil, Trash, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { Modal } from "../../screen/Modal";
 import Switch from "../Switch";
 import { GradientButton, PlainButton } from "../Buttons";
@@ -9,15 +9,22 @@ import { CategoryProps } from "@/types/MenuCategoyType";
 import AddItemsForm from "../forms/AddItemsForm";
 import { MenuItem } from "@/types/MenuItemType";
 import { useMenuItem } from "@/context/MenuItemContext";
-import { useCategory } from "@/context/CategoryContext";
 import { useSearchParams, useRouter } from "next/navigation";
 import { useUserAdmin } from "@/context/UserAdminContext";
 import UpgradeModal from "../UpgradeModal"; 
+import { updateCategory } from "@/app/actions/updateCategory";
+import { deleteCategory } from "@/app/actions/deleteCategory";
+import { createCategory } from "@/app/actions/createCategory";
 
-export function ManageCategory({ branchId, branchSlug }: { branchId: string, branchSlug: string }) {
+export function ManageCategory({ branchId, branchSlug, categories }: { branchId: string, branchSlug: string, categories: CategoryProps[] }) {
   const { showToast } = useToast()
   const searchParams = useSearchParams(); 
   const router = useRouter();
+
+  // Two transitions: one for refreshing the list, one for toggling a single switch
+  const [isRefreshing, startRefresh] = useTransition();
+  const [isToggling, startToggle] = useTransition();
+  const [togglingId, setTogglingId] = useState<string | null>(null);
   
   const [openModal, setOpenModal] = useState(false);
   const [openAddModal, setOpenAddModal] = useState(false)
@@ -38,13 +45,22 @@ export function ManageCategory({ branchId, branchSlug }: { branchId: string, bra
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [isItemsLoading, setIsItemsLoading] = useState(false);
+
+  const [isDeleting, setIsDeleting] = useState(false);
   
-  const { refreshMenuItems, totalItemCount } = useMenuItem(); 
-  const { refreshCategories, categories } = useCategory();
+  const { totalItemCount } = useMenuItem(); 
+  
   const { branch } = useUserAdmin(); 
 
   const isFreePlan = !branch?.plans?.planType || branch.plans.planType === 'free';
   const limitReached = isFreePlan && totalItemCount >= 30;
+
+  // Re-run the server page so categories and menu items come back fresh
+  const refreshData = () => {
+    startRefresh(() => {
+      router.refresh();
+    });
+  };
 
   useEffect(() => {
     if (searchParams.get("modal") === "new-category") {
@@ -79,74 +95,124 @@ export function ManageCategory({ branchId, branchSlug }: { branchId: string, bra
     }
   };
 
-  useEffect(() => { refreshCategories() }, [])
-
-  const handleSaveCategory = async () => { /* Original logic */
+  const handleSaveCategory = async () => {
     if (!name.trim()) return;
     setLoading(true); setError('');
     try {
-      const res = await fetch(`/api/user-admin/${branchId}/menu/category`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, isAvailable: categoryEnabled }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Failed to add category');
-      setName(''); showToast(data.message, "success"); setAddCategory(false); await refreshCategories();
-    } catch (err: any) { setError(err.message); } finally { setLoading(false); }
+      const result = await createCategory({ branchId, name, isAvailable: categoryEnabled });
+
+      if ("error" in result) {
+        setError(result.error as string);
+        return;
+      }
+
+      setName("");
+      showToast(result.message, "success");
+      setAddCategory(false);
+    } catch (err: any) { 
+      setError(err.message); 
+    } finally { 
+      setLoading(false); 
+    }
   };
 
-  const handleDelete = async () => { /* Original logic */
-    if (!selectedCategory._id) return;
-    try {
-      const res = await fetch(`/api/user-admin/${branchId}/menu/category?categoryId=${selectedCategory._id}`, { method: 'DELETE' });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Failed to delete category');
-      showToast(data.message, "success"); await refreshCategories(); setAddCategory(false); setIsDelete(false); setCategoryMenu(false); 
-    } catch (error: any) { showToast(error.message, "error") }
-  }
+  const handleCategoryDelete = async () => {
+  if (!selectedCategory._id || isDeleting) return;
+  setIsDeleting(true);
 
-  const handleEdit = async () => { /* Original logic */
+  try {
+    const result = await deleteCategory({ branchId, categoryId: selectedCategory._id });
+
+    if ("error" in result) {
+      showToast(result.error as any, "error");
+      return;
+    }
+
+    showToast(result.message, "success");
+    setAddCategory(false);
+    setIsDelete(false);
+    setCategoryMenu(false);
+  } catch {
+    showToast("Something went wrong. Check your connection.", "error");
+  } finally {
+    setIsDeleting(false);
+  }
+};
+
+  const handleEdit = () => {
     if (!selectedCategory._id || !name.trim()) return;
     setLoading(true); setError('');
-    try {
-      const res = await fetch(`/api/user-admin/${branchId}/menu/category`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ categoryId: selectedCategory._id, name, isAvailable: categoryEnabled }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Failed to update category');
-      showToast(data.message, "success"); refreshMenuItems(); refreshCategories();
-      setAddCategory(false); setIsEditing(false); setCategoryMenu(false); setName(''); setSelectedCategory({});
-    } catch (error: any) { setError(error.message); } finally { setLoading(false); }
+
+    startRefresh(async () => {
+      try {
+        const result = await updateCategory({
+          branchId,
+          categoryId: selectedCategory._id,
+          updates: { name, isAvailable: categoryEnabled },
+        });
+
+        if (result.error) {
+          setError(result.error);
+          return;
+        }
+
+        showToast("Category updated", "success");
+        setAddCategory(false); 
+        setIsEditing(false); 
+        setCategoryMenu(false); 
+        setName(''); 
+        setSelectedCategory({});
+      } catch {
+        setError("Something went wrong. Check your connection.");
+      } finally {
+        setLoading(false);
+      }
+    });
   }
 
-  const handleToggle = async (category: CategoryProps) => { /* Original logic */
-    try {
-      const res = await fetch(`/api/user-admin/${branchId}/menu/category`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ categoryId: category._id, name: category.name, isAvailable: !category.isAvailable }),
-      });
-      if (res.ok) { showToast("Category visibility updated", "success"); await refreshCategories() } 
-      else { showToast("Failed to update visibility", "error"); }
-    } catch (error) { showToast("Something went wrong", "error"); }
-  }
+  const handleToggle = (category: CategoryProps) => {
+    setTogglingId(category._id ?? null);
 
-  const deleteItemFromDatabase = async (itemId: string) => { /* Original logic */
-    setDeletingItemId(itemId);
-    try {
-        const res = await fetch(`/api/user-admin/${branchId}/menu/item?itemId=${itemId}`, { method: 'DELETE', });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error);
-        showToast("Item deleted!", "success"); fetchCategoryItems(selectedCategory?._id); refreshMenuItems();
-    } catch (error: any) { showToast(error.message, "error"); } finally { setDeletingItemId(null); }
+    startToggle(async () => {
+      try {
+        const result = await updateCategory({
+          branchId,
+          categoryId: category._id,
+          updates: { isAvailable: !category.isAvailable },
+        });
+
+        if (result.error) {
+          showToast(result.error, "error");
+        } else {
+          showToast("Category visibility updated", "success");
+        }
+      } catch {
+        showToast("Something went wrong. Check your connection.", "error");
+      }
+    });
+  };
+
+
+
+ const deleteItemFromDatabase = async (itemId: string) => {
+  setDeletingItemId(itemId);
+  try {
+    const res = await fetch(`/api/user-admin/${branchId}/menu/item?itemId=${itemId}`, { method: "DELETE" });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error);
+    showToast("Item deleted!", "success");
+    fetchCategoryItems(selectedCategory?._id);
+    refreshData();
+  } catch (error: any) {
+    showToast(error.message, "error");
+  } finally {
+    setDeletingItemId(null);
   }
+};
 
   return (
     <>
-      <div onClick={() => setOpenModal(true)} className="flex items-center gap-1 text-gray-700 bg-white border-gray-300 hover:bg-gray-50 border rounded-xl text-xs sm:text-sm px-3 sm:px-6 py-2 cursor-pointer font-medium whitespace-nowrap shadow-sm">
+      <div onClick={() => setOpenModal(true)} className="flex items-center gap-1 text-gray-700 bg-white border-gray-300 hover:bg-gray-50 border rounded-xl text-xs sm:text-sm px-3 sm:px-6 py-2 cursor-pointer font-medium whitespace-nowrap shadow-sm ]">
         Manage categories
       </div>
 
@@ -161,9 +227,9 @@ export function ManageCategory({ branchId, branchSlug }: { branchId: string, bra
                     <AddItemsForm 
                         closeModal={() => setOpenAddModal(false)} 
                         branchId={branchId}
-                        category={selectedCategory}
+                        categories={selectedCategory ? [selectedCategory] : categories}
                         onUpgradeRequired={() => { setOpenAddModal(false); setShowUpgradeModal(true); }}
-                        onSuccess={() => { setOpenAddModal(false); fetchCategoryItems(selectedCategory?._id); }} 
+                        onSuccess={() => { setOpenAddModal(false); fetchCategoryItems(selectedCategory?._id); refreshData(); }} 
                     />
                 </div>
             )
@@ -171,7 +237,7 @@ export function ManageCategory({ branchId, branchSlug }: { branchId: string, bra
               !isdelete ? (
                 <div
                   onClick={(e) => e.stopPropagation()}
-                  className="bg-white z-50 w-full sm:w-[560px] max-w-[95vw] h-[90svh] sm:h-full sm:max-h-[90vh] sm:rounded-2xl flex flex-col pb-5 overflow-hidden"
+                  className="bg-white z-50 w-full sm:w-[560px] max-w-[95vw] h-[90svh] sm:h-full sm:max-h-[100vh] sm:rounded-2xl flex flex-col pb-5 overflow-hidden"
                 >
                   <div className="px-4 sm:px-6 py-4 sm:py-5 flex justify-between items-center shrink-0 border-b border-gray-100">
                     <div className="flex items-center gap-3">
@@ -227,7 +293,7 @@ export function ManageCategory({ branchId, branchSlug }: { branchId: string, bra
                           <p className="text-gray-500 text-center py-10 animate-pulse text-sm">Loading items...</p>
                         ) : categoryMenuItems.length > 0 ? (
                           categoryMenuItems.map((m: any) => (
-                            <div key={m._id} className="bg-white border border-gray-100 shadow-sm p-3 rounded-xl mb-3 transition-all">
+                            <div key={m._id} className="bg-white border border-gray-100  p-3 rounded-xl mb-3 transition-all">
                               <div className="flex justify-between items-center gap-3">
                                 <div onClick={() => setExpandedItemId(expandedItemId === m._id ? null : m._id)} className="flex items-center gap-2 cursor-pointer select-none flex-1">
                                   <p className="text-sm sm:text-base font-bold text-[#101828]">{m.name}</p>
@@ -262,13 +328,17 @@ export function ManageCategory({ branchId, branchSlug }: { branchId: string, bra
                     </div>
                   ) : (
                     <div className='mt-2 flex-1 px-4 sm:px-6 overflow-y-auto no-scrollbar pb-10'>
-                      {categories.map((c: CategoryProps) => (
+                      {isRefreshing 
+                      ? <p className="text-gray-500 text-center py-10 animate-pulse text-sm">Loading categories...</p>  
+                      : categories.map((c: CategoryProps) => (
                         <div key={c._id} className="flex justify-between items-center py-4 border-b border-gray-50 last:border-none">
                           <div onClick={() => { setSelectedCategory(c); setCategoryMenu(true); fetchCategoryItems(c?._id); }} className="flex cursor-pointer items-center gap-2 group">
                             <p className="text-base font-medium text-[#101828] group-hover:text-[#F67D26] transition-colors">{c.name}</p>
                             <ChevronRight size={16} className="text-gray-400 group-hover:text-[#F67D26] transition-colors" />
                           </div>
-                          <Switch enabled={c.isAvailable} onClick={() => handleToggle(c)} bgOn={'bg-[#68A544]'} />
+                          <div className={isToggling && togglingId === c._id ? 'opacity-50 pointer-events-none' : ''}>
+                            <Switch enabled={c.isAvailable} onClick={() => handleToggle(c)} bgOn={'bg-[#68A544]'} />
+                          </div>
                         </div>
                       ))}
                     </div>
@@ -284,7 +354,9 @@ export function ManageCategory({ branchId, branchSlug }: { branchId: string, bra
                   </div>
                   <p className='mb-2 text-xl font-bold text-gray-900'>Delete Category?</p>
                   <p className="text-sm text-gray-500 mb-8 leading-relaxed">Are you certain? All menu items within this category will be permanently deleted. This action cannot be undone.</p>
-                  <button onClick={handleDelete} className="w-full mb-3 p-3.5 rounded-xl font-bold bg-[#F04438] hover:bg-red-700 text-white transition-colors">Yes, delete everything</button>
+                  <button onClick={handleCategoryDelete} disabled={isDeleting} className="w-full mb-3 p-3.5 rounded-xl font-bold bg-[#F04438] hover:bg-red-700 text-white transition-colors">
+                    {isDeleting ? "Deleting..." : "Yes, delete everything"}
+                  </button>
                   <button onClick={() => setIsDelete(false)} className="w-full p-3.5 rounded-xl font-bold bg-white border border-gray-200 text-gray-700 hover:bg-gray-50 transition-colors">Cancel</button>
                 </div>
               )

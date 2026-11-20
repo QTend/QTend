@@ -1,4 +1,4 @@
-import { redirect } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/app/api/auth/[...nextauth]/auth';
 import { getCurrentBranch } from '@/lib/get-current-branch';
@@ -33,6 +33,7 @@ export default async function UserAdminDashboardLayout({
   }
 
   const data = await getCurrentBranch(branchSlug)
+  if (!data) notFound();
 
   const isTrial = data?.branch?.plans?.isTrial !== false;
   const expiryTimestamp = new Date(data?.branch?.plans?.expiryDate).getTime();

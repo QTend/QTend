@@ -8,3 +8,4 @@ Open your Downloads folder in Finder, grab the mongodb-macos-x86_64-7.0.40 folde
 
  Enter.Run the start command:bash
  ./mongod --dbpath ~/mongodb-data
+ 

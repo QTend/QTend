@@ -7,6 +7,7 @@ import { authOptions } from "@/app/api/auth/[...nextauth]/auth";
 import MenuCategory from "@/utils/models/MenuCategory";
 import Zone from "@/utils/models/Zone";
 import { deleteCloudinaryImage } from "@/utils/cloudinary";
+import { requireBranchMember } from "@/lib/require-branch-member";
 
 type RouteParams = {
     params: Promise<{ branchId: string }>
@@ -16,13 +17,14 @@ export const dynamic = 'force-dynamic';
 
 export async function GET(req: NextRequest, { params }: RouteParams) {
     try {
-        const session: any = await getServerSession(authOptions);
-        if (!session?.user.id) {
-            return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-        }
         
-        await connectToDB();
+      
         const { branchId } = await params;
+
+        const membership = await requireBranchMember(branchId);
+        if (!membership) {
+            return NextResponse.json({ error: "Member not found" }, { status: 400 });
+        }
 
         if (!branchId) {
             return NextResponse.json({ error: "Branch ID parameter missing" }, { status: 400 });

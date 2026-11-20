@@ -10,12 +10,14 @@ import { useZone } from "@/context/ZoneContext";
 import { useRouter } from "next/navigation";
 import { useUserAdmin } from "@/context/UserAdminContext";
 import imageCompression from 'browser-image-compression';
+import { CategoryProps } from "@/types/MenuCategoyType";
 
 interface Props {
     closeModal: () => void;
     onSuccess: () => void; 
     onUpgradeRequired?: () => void;
-    branchId: string;      
+    branchId: string; 
+    categories: CategoryProps[];     
     category?: {
         _id: string,
         name: string
@@ -34,11 +36,10 @@ interface LocalItem {
     file: File | null;
 }
 
-export default function AddItemsForm({ closeModal, onSuccess, branchId, category, onUpgradeRequired }: Props) {
+export default function AddItemsForm({ closeModal, onSuccess, branchId, categories, category, onUpgradeRequired }: Props) {
     const router = useRouter();
     const { showToast } = useToast();
     const { refreshMenuItems } = useMenuItem();
-    const { categories } = useCategory();
     const { branch } = useUserAdmin();
     const { zones } = useZone();
 

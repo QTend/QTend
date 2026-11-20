@@ -7,8 +7,9 @@ import { useUserAdmin } from "@/context/UserAdminContext";
 import { useRouter } from "next/navigation";
 import { useMenuItem } from "@/context/MenuItemContext";
 import UpgradeModal from "../UpgradeModal";
+import { CategoryProps } from "@/types/MenuCategoyType";
 
-export function AddMenu({ branchId }: { branchId: string }) {
+export function AddMenu({ branchId, categories }: { branchId: string; categories: CategoryProps[] }) {
     const [openModal, setOpenModal] = useState(false);
     const [showUpgradeModal, setShowUpgradeModal] = useState(false); 
 
@@ -52,8 +53,12 @@ export function AddMenu({ branchId }: { branchId: string }) {
                     <div className="w-full max-w-[95vw] md:max-w-2xl max-h-[90svh] overflow-y-auto no-scrollbar rounded-2xl bg-white">
                         <AddItemsForm 
                             closeModal={closeModal} 
-                            onSuccess={closeModal} 
+                            onSuccess={() => {
+                                closeModal();
+                                router.refresh();
+                            }} 
                             branchId={branchId} 
+                            categories={categories}
                             onUpgradeRequired={() => {
                                 setOpenModal(false);
                                 setShowUpgradeModal(true);

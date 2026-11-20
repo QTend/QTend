@@ -8,10 +8,8 @@ import { useEffect, useState } from "react";
 import { MenuItem } from "@/types/MenuItemType";
 import { useToast } from "@/context/ToastContext";
 import { useMenuItem } from "@/context/MenuItemContext";
-import { useCategory } from "@/context/CategoryContext";
 import { CategoryProps } from "@/types/MenuCategoyType";
 import EmptyMenuItem from "./EmptyMenuItem";
-import { LoadingSpiner } from "@/components/LoadingSpiner";
 import { Pagination } from "./Pagination";
 import { useUserAdmin } from "@/context/UserAdminContext";
 import Image from "next/image";
@@ -19,11 +17,10 @@ import { registerPushNotifications } from "@/constant/registerPushNotifications"
 
 const tableHeads = ['Menu items', 'Descriptions', 'Zone', 'Category', 'Price', 'Availability']
 
-export default function MenuTable(){
+export default function MenuTable({ menuItems, menuCategories }: { menuItems: MenuItem[], menuCategories: CategoryProps[] }) {
     const {branch} = useUserAdmin()
-    const {menuItems, refreshMenuItems, search, setSearch, isLoading, currentPage, setCurrentPage, totalPages } = useMenuItem()
+    const { refreshMenuItems, search, setSearch,  currentPage, setCurrentPage, totalPages } = useMenuItem()
     const {showToast} = useToast()
-    const {categories, categoryLoad} = useCategory()
     const [dropDown, setDropDown] = useState(false)
     const [selectedCategory, setSelectedCategory] = useState<CategoryProps | null>(null)
     const [togglingItemId, setTogglingItemId] = useState<string | null>(null);
@@ -49,7 +46,7 @@ export default function MenuTable(){
 
     const getParentCategory = (categoryId: any) => {
         const id = typeof categoryId === 'object' ? categoryId?._id : categoryId;
-        return categories.find((c) => c._id === id);
+        return menuCategories.find((c) => c._id === id);
     };
 
     const handleToggle = async (menu: MenuItem) => {
@@ -117,7 +114,7 @@ export default function MenuTable(){
                                 <p onClick={() => { setSelectedCategory(null); refreshMenuItems(); }} className="px-4 py-3 border-b text-sm hover:bg-gray-50 cursor-pointer">
                                     All categories
                                 </p>
-                                {categories.map(c => ( 
+                                {menuCategories.map(c => ( 
                                     c.isAvailable && (
                                         <p key={c._id} onClick={() => handleFilterCategory(c)} className="px-4 py-3 border-b text-sm hover:bg-gray-50 cursor-pointer">
                                             {c.name}
@@ -131,15 +128,12 @@ export default function MenuTable(){
 
                 {/* Action Buttons */}
                 <div className="flex items-center gap-2 w-full sm:w-auto overflow-x-auto no-scrollbar pb-1 sm:pb-0">
-                    <AddMenu branchId={branch._id}  />
-                    <ManageCategory branchId={branch?._id} branchSlug={branch?.slug} />
+                    <AddMenu branchId={branch._id} categories={menuCategories} />
+                    <ManageCategory branchId={branch?._id} branchSlug={branch?.slug} categories={menuCategories}  />
                 </div>
             </div>
             
-            {categoryLoad && isLoading || togglingItemId ? (
-                <div className="py-20"><LoadingSpiner /></div>
-            ) : (
-                <div>
+            <div>
                     {menuItems.length === 0 ? <EmptyMenuItem /> : (
                         <>
                             {/* DESKTOP TABLE VIEW */}
@@ -232,7 +226,6 @@ export default function MenuTable(){
                         </> 
                     )}
                 </div>
-            )}
         </div>
     )
 }
