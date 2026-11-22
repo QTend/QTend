@@ -15,15 +15,18 @@ export function generateCloudinarySignature(folderName: string) {
     return { timestamp, signature };
 }
 
-// NEW: The Delete Function
+//The Delete Function
 export async function deleteCloudinaryImage(publicId: string) {
-    try {
-        // This tells Cloudinary's servers to permanently destroy the file
-        const result = await cloudinary.uploader.destroy(publicId);
-        console.log("Cloudinary deletion result:", result);
-        return result;
-    } catch (error) {
-        console.error("Failed to delete from Cloudinary:", error);
-        throw error;
+    const result = await cloudinary.uploader.destroy(publicId, { invalidate: true });
+
+    // "ok" = deleted, "not found" = already gone. Both mean the image no longer exists.
+    if (result.result !== "ok" && result.result !== "not found") {
+        throw new Error(`Cloudinary delete failed for ${publicId}: ${result.result}`);
     }
+
+    if (result.result === "not found") {
+        console.warn("Cloudinary image not found (already deleted or wrong ID):", publicId);
+    }
+
+    return result;
 }

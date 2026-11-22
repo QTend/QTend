@@ -6,26 +6,29 @@ import Switch from './Switch'
 import { GradientButton } from './Buttons'
 import { Modal } from '../screen/Modal'
 import { MenuItem } from '@/types/MenuItemType'
+import { CategoryProps } from '@/types/MenuCategoyType'
 import { useToast } from '@/context/ToastContext'
 import Image from 'next/image'
 import { useZone } from '@/context/ZoneContext'
 import { useUserAdmin } from '@/context/UserAdminContext'
+import { updateMenuItem, deleteMenuItem } from '@/app/actions/businessItemsActions'
+import { BranchProps } from '@/types/BranchType'
 
 interface EditMenuProps {
   menu: MenuItem;
   branchId: string;
-  onSuccess: () => void;
+  categories: CategoryProps[];
+  onSuccess?: () => void;
+  branch: BranchProps;
 }
 
-export const EditMenu = ({ menu, branchId, onSuccess }: EditMenuProps) => {
+export const EditMenu = ({branch, menu, branchId, categories, onSuccess }: EditMenuProps) => {
   const { showToast } = useToast();
   const { zones } = useZone();
   const [openEdit, setOpenEdit] = useState(false);
   const [update, setUpdate] = useState(false);
-  const {branch} = useUserAdmin()
   const isProPlan = branch?.plans?.planType === 'pro';
   
-  const [isCategoriesLoading, setIsCategoriesLoading] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
 
@@ -47,8 +50,6 @@ export const EditMenu = ({ menu, branchId, onSuccess }: EditMenuProps) => {
     }
     return menu.zoneId as unknown as string;
   };
-
-  const [categories, setCategories] = useState<any[]>([]);
   
   const [formData, setFormData] = useState({
     name: menu.name || '',
@@ -86,24 +87,6 @@ export const EditMenu = ({ menu, branchId, onSuccess }: EditMenuProps) => {
   }, [menu]);
 
   useEffect(() => {
-    if (openEdit && categories.length === 0) {
-      const fetchCategories = async () => {
-        setIsCategoriesLoading(true);
-        try {
-          const res = await fetch(`/api/user-admin/${branchId}/menu/category`);
-          const data = await res.json();
-          if (res.ok) setCategories(data.categories || []);
-        } catch (error) {
-          console.error("Failed to fetch categories", error);
-        } finally {
-          setIsCategoriesLoading(false);
-        }
-      };
-      fetchCategories();
-    }
-  }, [openEdit, branchId, categories.length]);
-
-  useEffect(() => {
     if (openEdit) {
       document.body.style.overflow = 'hidden'
     } else {
@@ -137,9 +120,12 @@ export const EditMenu = ({ menu, branchId, onSuccess }: EditMenuProps) => {
     }
 
     setIsSaving(true);
-    let finalImagePayload = { url: formData.image.url, publicId: formData.image.publicId };
+    let uploadedPublicId: string | null = null;
 
     try {
+      let newImage: { url: string; publicId: string } | undefined;
+
+      // 1. Upload the new image to Cloudinary (if one was picked)
       if (newImageFile) {
         const signRes = await fetch('/api/cloudinary/cloudinary-sign', { 
             method: 'POST',
@@ -166,40 +152,41 @@ export const EditMenu = ({ menu, branchId, onSuccess }: EditMenuProps) => {
         const cloudData = await uploadRes.json();
         if (!uploadRes.ok || cloudData.error) throw new Error("Image upload failed");
 
-        finalImagePayload = { url: cloudData.secure_url, publicId: cloudData.public_id };
-        
-        if (formData.image.publicId) {
-            fetch('/api/cloudinary/cloudinary-delete', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ publicIds: [formData.image.publicId] })
-            }).catch(e => console.error("Failed to delete old image"));
-        }
+        newImage = { url: cloudData.secure_url, publicId: cloudData.public_id };
+        uploadedPublicId = cloudData.public_id;
       }
 
-      const res = await fetch(`/api/user-admin/${branchId}/menu/item`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          itemId: menu._id,
+      // 2. Save the changes on the server (the action also deletes the old image)
+      const result = await updateMenuItem({
+        branchId,
+        itemId: menu._id as string,
+        updates: {
           name: formData.name,
           description: formData.description,
           price: Number(formData.price),
-          categoryId: formData.categoryId, 
-          zoneId: formData.zoneId, 
+          categoryId: formData.categoryId,
+          zoneId: formData.zoneId,
           isAvailable: formData.isAvailable,
-          image: finalImagePayload
-        }),
+          ...(newImage && { image: newImage }),
+        },
       });
 
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error);
+      if ("error" in result) throw new Error(result.error);
 
       showToast("Item updated successfully", "success");
       handleCloseModal(); 
-      onSuccess(); 
+      onSuccess?.(); 
 
     } catch (error: any) {
+      // Save failed after uploading: remove the new image so it doesn't sit in Cloudinary unused
+      if (uploadedPublicId) {
+        fetch('/api/cloudinary/cloudinary-delete', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ publicIds: [uploadedPublicId] })
+        }).catch(() => console.error("Failed to roll back uploaded image"));
+      }
+
       showToast(error.message || "Failed to update item", "error");
       setUpdate(false);
     } finally {
@@ -208,20 +195,22 @@ export const EditMenu = ({ menu, branchId, onSuccess }: EditMenuProps) => {
   }
 
   const handleDelete = async () => {
+    if (isDeleting) return;
     setIsDeleting(true);
+
     try {
-        const res = await fetch(`/api/user-admin/${branchId}/menu/item?itemId=${menu._id}`, {
-            method: 'DELETE',
-        });
-        const data = await res.json();
-        
-        if (!res.ok) throw new Error(data.error);
+        const result = await deleteMenuItem({ branchId, itemId: menu._id as string });
+
+        if ("error" in result) {
+          showToast(result.error as string, "error");
+          return;
+        }
         
         showToast("Item deleted!", "success");
         handleCloseModal();
-        onSuccess(); 
-    } catch (error: any) {
-        showToast(error.message, "error");
+        onSuccess?.(); 
+    } catch {
+        showToast("Something went wrong. Check your connection.", "error");
     } finally {
         setIsDeleting(false);
     }
@@ -239,7 +228,7 @@ export const EditMenu = ({ menu, branchId, onSuccess }: EditMenuProps) => {
             !update ? (
                 <div
                   onClick={(e) => e.stopPropagation()}
-                  className="bg-white z-50 w-full max-w-[95vw] md:max-w-2xl h-[90vh] sm:h-fit max-h-[90vh] sm:rounded-3xl flex flex-col relative shadow-2xl"
+                  className="bg-white z-50 w-full max-w-[95vw] md:max-w-2xl h-[90vh] sm:h-fit max-h-[100vh] sm:rounded-3xl flex flex-col relative shadow-2xl"
                 >
                   <div className="px-5 py-6 md:px-8 md:py-6 border-b border-gray-100 shrink-0">
                     <div className='flex justify-between items-start'>
@@ -269,21 +258,17 @@ export const EditMenu = ({ menu, branchId, onSuccess }: EditMenuProps) => {
 
                         <div className='flex flex-col gap-1'>
                           <label className='text-sm font-medium text-[#344054]'>Category</label>
-                          {isCategoriesLoading ? (
-                            <p className="text-sm text-gray-400 p-2.5 border border-gray-200 rounded-xl animate-pulse bg-gray-50">Loading...</p>
-                          ) : (
-                            <select 
-                              name="categoryId" 
-                              value={formData.categoryId} 
-                              onChange={handleChange}
-                              className="w-full rounded-xl border border-[#D0D5DD] bg-white px-3 py-2.5 outline-none focus:border-[#F67D26] focus:ring-1 focus:ring-[#F67D26] cursor-pointer"
-                            >
-                              <option value="" disabled>Select a category</option>
-                              {categories.map((c) => (
-                                  <option key={c._id} value={c._id}>{c.name}</option>
-                              ))}
-                            </select>
-                          )}
+                          <select 
+                            name="categoryId" 
+                            value={formData.categoryId} 
+                            onChange={handleChange}
+                            className="w-full rounded-xl border border-[#D0D5DD] bg-white px-3 py-2.5 outline-none focus:border-[#F67D26] focus:ring-1 focus:ring-[#F67D26] cursor-pointer"
+                          >
+                            <option value="" disabled>Select a category</option>
+                            {categories.map((c) => (
+                                <option key={c._id} value={c._id}>{c.name}</option>
+                            ))}
+                          </select>
                         </div>
 
                         <div className='flex flex-col gap-1'>

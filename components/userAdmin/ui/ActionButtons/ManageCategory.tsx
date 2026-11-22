@@ -8,15 +8,13 @@ import { useToast } from "@/context/ToastContext";
 import { CategoryProps } from "@/types/MenuCategoyType";
 import AddItemsForm from "../forms/AddItemsForm";
 import { MenuItem } from "@/types/MenuItemType";
-import { useMenuItem } from "@/context/MenuItemContext";
 import { useSearchParams, useRouter } from "next/navigation";
-import { useUserAdmin } from "@/context/UserAdminContext";
 import UpgradeModal from "../UpgradeModal"; 
-import { updateCategory } from "@/app/actions/updateCategory";
-import { deleteCategory } from "@/app/actions/deleteCategory";
-import { createCategory } from "@/app/actions/createCategory";
+import { updateCategory, deleteCategory, createCategory } from "@/app/actions/businessCategoryAction";
+import { BranchProps } from "@/types/BranchType";
 
-export function ManageCategory({ branchId, branchSlug, categories }: { branchId: string, branchSlug: string, categories: CategoryProps[] }) {
+
+export function ManageCategory({branch, branchId, branchSlug, categories, totalItems }: {branch: BranchProps;  branchId: string, branchSlug: string, categories: CategoryProps[], totalItems: number }) {
   const { showToast } = useToast()
   const searchParams = useSearchParams(); 
   const router = useRouter();
@@ -48,12 +46,9 @@ export function ManageCategory({ branchId, branchSlug, categories }: { branchId:
 
   const [isDeleting, setIsDeleting] = useState(false);
   
-  const { totalItemCount } = useMenuItem(); 
-  
-  const { branch } = useUserAdmin(); 
 
   const isFreePlan = !branch?.plans?.planType || branch.plans.planType === 'free';
-  const limitReached = isFreePlan && totalItemCount >= 30;
+  const limitReached = isFreePlan && totalItems >= 10;
 
   // Re-run the server page so categories and menu items come back fresh
   const refreshData = () => {
@@ -237,7 +232,7 @@ export function ManageCategory({ branchId, branchSlug, categories }: { branchId:
               !isdelete ? (
                 <div
                   onClick={(e) => e.stopPropagation()}
-                  className="bg-white z-50 w-full sm:w-[560px] max-w-[95vw] h-[90svh] sm:h-full sm:max-h-[100vh] sm:rounded-2xl flex flex-col pb-5 overflow-hidden"
+                  className="bg-white z-50 w-full sm:w-140 max-w-[95vw] h-[90svh] sm:h-full sm:max-h-[100vh] sm:rounded-2xl flex flex-col pb-5 overflow-hidden"
                 >
                   <div className="px-4 sm:px-6 py-4 sm:py-5 flex justify-between items-center shrink-0 border-b border-gray-100">
                     <div className="flex items-center gap-3">

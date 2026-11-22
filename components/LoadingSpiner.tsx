@@ -1,9 +1,10 @@
 import React from 'react'
 
-export const LoadingSpiner = () => {
+export const LoadingSpinner = () => {
   return (
-    // Centers the spinner nicely within its container
-    <div className="flex items-center justify-center w-full h-full min-h-40">
+    
+     // Centers the spinner nicely within its container
+    <div className="flex items-center justify-center w-full h-full min-h-40" >
       
       <div className="relative flex items-center justify-center">
         {/* Outer Spinner (Bigger) */}
@@ -14,5 +15,6 @@ export const LoadingSpiner = () => {
       </div>
       
     </div>
+   
   )
 }

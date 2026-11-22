@@ -17,13 +17,16 @@ type GetMenuItemsOptions = {
   page?: number;
   limit?: number;
 };
+//Search text now goes straight from the URL into a MongoDB regex. If someone types ( or *, the regex is invalid and the whole page crashes. Escape it first.
+const escapeRegex = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
 
 export async function getMenuItems({
   branchId,
   categoryId,
   q,
   page = 1,
-  limit = 10,
+  limit = 2,
 }: GetMenuItemsOptions) {
   await connectToDB();
 
@@ -32,8 +35,7 @@ export async function getMenuItems({
 
   const filter: Record<string, unknown> = { branchId };
   if (categoryId) filter.categoryId = categoryId;
-  if (q) filter.name = { $regex: q, $options: "i" };
-
+  if (q) filter.name = { $regex: escapeRegex(q.trim().slice(0, 50)), $options: "i" };
   const [items, filteredTotal, totalItems] = await Promise.all([
     MenuItem.find(filter)
       .populate("categoryId", "name _id")

@@ -5,7 +5,6 @@ import { GradientButton } from "../Buttons";
 import Image from "next/image";
 import { useToast } from "@/context/ToastContext"; 
 import { useMenuItem } from "@/context/MenuItemContext";
-import { useCategory } from "@/context/CategoryContext";
 import { useZone } from "@/context/ZoneContext";
 import { useRouter } from "next/navigation";
 import { useUserAdmin } from "@/context/UserAdminContext";
