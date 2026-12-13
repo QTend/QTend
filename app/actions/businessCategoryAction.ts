@@ -5,6 +5,8 @@ import { revalidatePath } from "next/cache";
 import { requireBranchMember } from "@/lib/require-branch-member";
 import { connectToDB } from "@/utils/connectToDb";
 import MenuCategory from "@/utils/models/MenuCategory";
+import MenuItem from "@/utils/models/MenuItem";
+import { deleteCloudinaryImage } from "@/utils/cloudinary";
 
 type CategoryUpdates = {
   name?: string;
